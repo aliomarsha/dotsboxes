@@ -17,6 +17,7 @@ void board_init(Board *b)
             b->owner[r][c] = ' ';
     b->score[0] = b->score[1] = 0;
     b->boxes_claimed = 0;
+    b->edges_drawn = 0;
 }
 
 void board_print(const Board *b)
@@ -69,10 +70,16 @@ MoveStatus board_validate_move(const Board *b, int r1, int c1, int r2, int c2)
     return MOVE_OK;
 }
 
+/* O(1): the number of drawn edges around a box (0 to 4). */
+int board_sides(const Board *b, int r, int c)
+{
+    return b->h[r][c] + b->h[r + 1][c] + b->v[r][c] + b->v[r][c + 1];
+}
+
 /* O(1): a box is complete when its 4 surrounding edges are drawn. */
 static int box_complete(const Board *b, int r, int c)
 {
-    return b->h[r][c] && b->h[r + 1][c] && b->v[r][c] && b->v[r][c + 1];
+    return board_sides(b, r, c) == 4;
 }
 
 static int claim_if_complete(Board *b, int r, int c, int player)
@@ -93,11 +100,13 @@ int board_apply_move(Board *b, int r1, int c1, int r2, int c2, int player)
     if (r1 == r2) {                      /* horizontal edge */
         int c = c1 < c2 ? c1 : c2;
         b->h[r1][c] = 1;
+        b->edges_drawn++;
         if (r1 > 0)    completed += claim_if_complete(b, r1 - 1, c, player);
         if (r1 < ROWS) completed += claim_if_complete(b, r1, c, player);
     } else {                             /* vertical edge */
         int r = r1 < r2 ? r1 : r2;
         b->v[r][c1] = 1;
+        b->edges_drawn++;
         if (c1 > 0)    completed += claim_if_complete(b, r, c1 - 1, player);
         if (c1 < COLS) completed += claim_if_complete(b, r, c1, player);
     }
@@ -107,4 +116,25 @@ int board_apply_move(Board *b, int r1, int c1, int r2, int c2, int player)
 int board_is_full(const Board *b)
 {
     return b->boxes_claimed == TOTAL_BOXES;
+}
+
+/* O(TOTAL_EDGES): lists every edge that has not been drawn yet. */
+int board_list_moves(const Board *b, Move out[])
+{
+    int n = 0;
+    for (int r = 0; r <= ROWS; r++)
+        for (int c = 0; c < COLS; c++)
+            if (!b->h[r][c]) {
+                out[n].r1 = r; out[n].c1 = c;
+                out[n].r2 = r; out[n].c2 = c + 1;
+                n++;
+            }
+    for (int r = 0; r < ROWS; r++)
+        for (int c = 0; c <= COLS; c++)
+            if (!b->v[r][c]) {
+                out[n].r1 = r;     out[n].c1 = c;
+                out[n].r2 = r + 1; out[n].c2 = c;
+                n++;
+            }
+    return n;
 }
