@@ -1,11 +1,13 @@
-# Dots and Boxes – Sprint 1 (two players) + Sprint 2 (hard-level bot)
+# Dots and Boxes – Sprint 1 (two players) + Sprint 2 (hard-level bot) + Sprint 3 (network + threads)
 
 Board: 4x5 boxes (5x6 dots). Enter a move as `row1 col1 row2 col2`, e.g. `0 4 0 3`.
 Completing a box gives you the box (A/B appears inside) and an extra turn.
 
 At start-up choose a mode:
-1. Two players (Player A vs Player B)
+1. Two players on the same computer (Player A vs Player B)
 2. Human (Player A) vs the hard-level bot (Player B)
+3. Network game: host (you are Player A, port 5555)
+4. Network game: join (you are Player B, type the host's IP address)
 
 ## Build / run
     make
@@ -32,8 +34,32 @@ At start-up choose a mode:
 - board.h / board.c : board state, drawing, validation, box completion (O(1) check), move listing
 - game.h / game.c   : turn loop, human input validation, bot turns, scores, winner
 - bot.h / bot.c     : hard-level bot (4 layers + alpha-beta endgame search)
+- net.h / net.c     : TCP sockets (host, join, send a line, receive a line)
+- msgqueue.h / .c   : thread-safe queue (linked list + mutex) of opponent messages
+- netgame.h / .c    : network game loop + receiver thread (Sprint 3)
 - main.c            : mode menu and entry point
 - Makefile, startgame.sh, .gitignore
+
+## Sprint 3: network play and multithreading
+Two players on two machines (or two VMs) play over TCP.
+- **Host** (menu option 3) waits for a connection on port 5555 and is Player A.
+- **Joiner** (option 4) types the host's IP and is Player B. Find the IP on the host with `ip addr`.
+  For two Alpine VMs, set both network adapters to *Bridged* (or put them on the same host-only network).
+- Protocol (plain text lines): `MOVE r1 c1 r2 c2` and `CHAT text`.
+- Both machines keep their own `Board` and apply the same moves in the same order. The receiver
+  validates every incoming move with `board_validate_move`, so a bad message cannot corrupt the game.
+- The extra-turn rule is the same as in the local game.
+- On your turn you can type `/say hello` to send a chat message instead of a move.
+
+**Multithreading:** a *receiver thread* reads the socket while the main thread talks to the user.
+It puts opponent moves in a queue (Lecture 6 linked-list queue) that both threads use, so every
+access to the queue is protected by a `pthread_mutex_t` (`pthread_mutex_lock/unlock` in
+`mq_push` / `mq_pop`). The main thread checks the queue every 0.1 s while waiting for the opponent.
+At the end, `shutdown()` wakes the receiver, `pthread_join` waits for it, and `mq_destroy` frees the
+queue, so Valgrind reports no leaks.
+
+Quick test on one computer: open two terminals, run `./dotsboxes` in both; choose 3 in the first,
+then 4 with IP `127.0.0.1` in the second.
 
 ## The hard-level bot (bot.c)
 Each turn the bot goes through these layers in order:

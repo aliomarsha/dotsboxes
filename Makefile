@@ -1,14 +1,15 @@
 CC      = gcc
-CFLAGS  = -Wall -Wextra -std=c99 -g
+CFLAGS  = -Wall -Wextra -std=gnu99 -g -pthread
 TARGET  = dotsboxes
-OBJS    = main.o game.o board.o bot.o
+OBJS    = main.o game.o board.o bot.o net.o msgqueue.o netgame.o
+HEADERS = board.h game.h bot.h net.h msgqueue.h netgame.h
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS)
 
-%.o: %.c board.h game.h bot.h
+%.o: %.c $(HEADERS)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Run under Valgrind (leak check)
