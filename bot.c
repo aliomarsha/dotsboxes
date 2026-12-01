@@ -2,7 +2,8 @@
 #include "bot.h"
 
 /* When this many (or fewer) edges remain, the bot searches the whole game. */
-#define ENDGAME_EDGES 12
+
+#define ENDGAME_EDGES 10
 #define INF 1000000
 
 /* Linked list of candidate moves (Lecture 6) */

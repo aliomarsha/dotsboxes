@@ -1,5 +1,5 @@
 CC      = gcc
-CFLAGS  = -Wall -Wextra -std=gnu99 -g -pthread
+CFLAGS  = -Wall -Wextra -std=gnu99 -g -O2 -pthread
 TARGET  = dotsboxes
 OBJS    = main.o game.o board.o bot.o net.o msgqueue.o netgame.o
 HEADERS = board.h game.h bot.h net.h msgqueue.h netgame.h
