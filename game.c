@@ -45,7 +45,7 @@ int game_read_line(char *line, size_t size)
         return -1;
 
     len = strlen(line);
-    if (line[len - 1] != '\n' && len == size - 1) {
+    if (len > 0 && line[len - 1] != '\n' && len == size - 1) {
         int ch;
         while ((ch = getchar()) != '\n' && ch != EOF)
             ;
