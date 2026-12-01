@@ -11,6 +11,12 @@
 
 #define LINE_BUF 128
 
+/* stdout is shared by the main thread and the receiver thread. */
+static pthread_mutex_t print_lock = PTHREAD_MUTEX_INITIALIZER;
+
+#define PRINT_BEGIN() pthread_mutex_lock(&print_lock)
+#define PRINT_END()   do { fflush(stdout); pthread_mutex_unlock(&print_lock); } while (0)
+
 typedef struct {
     int fd;
     MsgQueue *queue;
@@ -29,8 +35,9 @@ static void *receiver_thread(void *arg)
             if (sscanf(line + 5, "%d %d %d %d", &m.r1, &m.c1, &m.r2, &m.c2) == 4)
                 mq_push(a->queue, MSG_MOVE, &m);
         } else if (strncmp(line, "CHAT ", 5) == 0) {
+            PRINT_BEGIN();
             printf("\n[Opponent] %s\n", line + 5);
-            fflush(stdout);
+            PRINT_END();
         }
     }
     mq_push(a->queue, MSG_QUIT, NULL);          /* connection closed */
@@ -44,15 +51,19 @@ static int local_turn(const Board *b, int me, int fd, Move *m)
     char line[LINE_BUF];
 
     while (1) {
+        PRINT_BEGIN();
         printf("Player %c (you), enter your move: row1 col1 row2 col2 "
                "(or /say message):\n", me == 0 ? 'A' : 'B');
-        fflush(stdout);
+        PRINT_END();
 
+        /* the lock is NOT held here: the opponent's chat can still print while you type */
         int rc = game_read_line(line, sizeof line);
         if (rc < 0)
             return -1;
         if (rc == 0) {
+            PRINT_BEGIN();
             printf("Invalid input. Type four numbers: row1 col1 row2 col2.\n");
+            PRINT_END();
             continue;
         }
 
@@ -65,14 +76,18 @@ static int local_turn(const Board *b, int me, int fd, Move *m)
         }
 
         if (!game_parse_move(line, m)) {
+            PRINT_BEGIN();
             printf("Invalid input. Type four numbers: row1 col1 row2 col2.\n");
+            PRINT_END();
             continue;
         }
 
         MoveStatus st = board_validate_move(b, m->r1, m->c1, m->r2, m->c2);
         if (st == MOVE_OK)
             return 1;
+        PRINT_BEGIN();
         game_print_move_error(st);
+        PRINT_END();
     }
 }
 
@@ -91,16 +106,18 @@ static void netgame_run(int fd, int me)
     args.fd = fd;
     args.queue = &queue;
     if (pthread_create(&receiver, NULL, receiver_thread, &args) != 0) {
-        printf("Could not start the receiver thread.\n");
+        printf("Could not start the receiver thread.\n");   /* no thread yet: no lock needed */
         mq_destroy(&queue);
         close(fd);
         return;
     }
 
-    printf("Connected! You are Player %c.\n", me == 0 ? 'A' : 'B');
     board_init(&board);
+    PRINT_BEGIN();
+    printf("Connected! You are Player %c.\n", me == 0 ? 'A' : 'B');
     game_print_scores(&board);
     board_print(&board);
+    PRINT_END();
 
     while (running && !board_is_full(&board)) {
         Move m;
@@ -108,13 +125,17 @@ static void netgame_run(int fd, int me)
         if (player == me) {
             char msg[64];
             if (local_turn(&board, me, fd, &m) < 0) {
+                PRINT_BEGIN();
                 printf("\nInput closed. Leaving the game.\n");
+                PRINT_END();
                 running = 0;
                 break;
             }
             snprintf(msg, sizeof msg, "MOVE %d %d %d %d", m.r1, m.c1, m.r2, m.c2);
             if (net_send_line(fd, msg) < 0) {
+                PRINT_BEGIN();
                 printf("Connection lost.\n");
+                PRINT_END();
                 running = 0;
                 break;
             }
@@ -122,8 +143,10 @@ static void netgame_run(int fd, int me)
             MsgType type;
             int got = 0;
 
+            PRINT_BEGIN();
             printf("Waiting for the opponent's move...\n");
-            fflush(stdout);
+            PRINT_END();
+
             while (!got) {
                 if (mq_pop(&queue, &type, &m)) {
                     got = 1;
@@ -132,33 +155,44 @@ static void netgame_run(int fd, int me)
                 }
             }
             if (type == MSG_QUIT) {
+                PRINT_BEGIN();
                 printf("The opponent disconnected.\n");
+                PRINT_END();
                 running = 0;
                 break;
             }
             if (board_validate_move(&board, m.r1, m.c1, m.r2, m.c2) != MOVE_OK) {
+                PRINT_BEGIN();
                 printf("The opponent sent an invalid move. Ending the game.\n");
+                PRINT_END();
                 running = 0;
                 break;
             }
+            PRINT_BEGIN();
             printf("Opponent (Player %c) plays: %d %d %d %d\n",
                    player == 0 ? 'A' : 'B', m.r1, m.c1, m.r2, m.c2);
+            PRINT_END();
         }
 
         int completed = board_apply_move(&board, m.r1, m.c1, m.r2, m.c2, player);
 
+        PRINT_BEGIN();
         game_print_scores(&board);
         board_print(&board);
+        if (completed > 0 && !board_is_full(&board))
+            printf("Player %c completed %d box%s and plays again.\n",
+                   player == 0 ? 'A' : 'B', completed, completed == 1 ? "" : "es");
+        PRINT_END();
 
         if (completed == 0)
             player = 1 - player;
-        else if (!board_is_full(&board))
-            printf("Player %c completed %d box%s and plays again.\n",
-                   player == 0 ? 'A' : 'B', completed, completed == 1 ? "" : "es");
     }
 
-    if (board_is_full(&board))
+    if (board_is_full(&board)) {
+        PRINT_BEGIN();
         game_print_result(&board);
+        PRINT_END();
+    }
 
     shutdown(fd, SHUT_RDWR);                    /* wakes the receiver thread if it is still reading */
     pthread_join(receiver, NULL);
